@@ -46,7 +46,7 @@ func (r *UserRepo) Create(ctx context.Context, email, name string) (domain.User,
 	if err != nil {
 		// 23505 — код Postgres для нарушения unique constraint: у users.email
 		// стоит UNIQUE, значит пользователь с таким email уже существует.
-		// Переводим ошибку драйвера в доменную, чтобы сервис не разбирал коды БД.
+		// Ошибка драйвера переводится в доменную, чтобы сервис не разбирал коды БД.
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return domain.User{}, ErrAlreadyExists
@@ -64,8 +64,8 @@ func (r *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 		email,
 	).Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt)
 	if err != nil {
-		// pgx возвращает pgx.ErrNoRows, если запрос не нашёл ни одной строки —
-		// заменяем на свою ErrNotFound, чтобы ошибка драйвера не протекала наружу.
+		// pgx.ErrNoRows заменяется на свою ErrNotFound, чтобы ошибка
+		// драйвера не протекала наружу.
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.User{}, ErrNotFound
 		}

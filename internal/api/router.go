@@ -1,5 +1,5 @@
-// Package api — HTTP-слой приложения: маршрутизация (chi) и обработчики запросов.
-// Слой знает только про сервисы: бизнес-логика и хранилища спрятаны ниже.
+// Package api — HTTP-слой: маршрутизация (chi) и обработчики запросов.
+// Слой знает только про сервисы: бизнес-логика и хранилища — ниже.
 package api
 
 import (
@@ -11,8 +11,8 @@ import (
 	"pet-ecommerce/internal/service"
 )
 
-// API хранит зависимости HTTP-слоя. Только сервисы, никаких репозиторий:
-// handler → service → storage, так каждый слой можно менять независимо.
+// API хранит зависимости HTTP-слоя: только сервисы, никаких репозиториев —
+// handler → service → storage, каждый слой меняется независимо.
 type API struct {
 	users    *service.UserService
 	products *service.ProductService
@@ -28,16 +28,16 @@ func New(users *service.UserService, products *service.ProductService, orders *s
 func (a *API) Router() http.Handler {
 	r := chi.NewRouter()
 
-	// RequestID — каждому запросу выдаётся уникальный id (и заголовок X-Request-Id):
-	// по нему можно найти один и тот же запрос в логах API, notifier и БД.
+	// RequestID — уникальный id каждого запроса (заголовок X-Request-Id):
+	// по нему один и тот же запрос находится в логах API, notifier и БД.
 	r.Use(middleware.RequestID)
 
-	// Recoverer — паника в обработчике не роняет весь процесс,
-	// а превращается в ответ 500 и запись в лог: сервер продолжает работать.
+	// Recoverer — паника в обработчике превращается в ответ 500 и запись в лог,
+	// а не в падение процесса: сервер продолжает работать.
 	r.Use(middleware.Recoverer)
 
 	// Logger — пишет метод, путь, статус и длительность каждого запроса;
-	// без него невозможно понять, «что происходило», когда придёт багрепорт.
+	// без него не понять, «что происходило», когда придёт багрепорт.
 	r.Use(middleware.Logger)
 
 	// Проверка живости для docker-compose healthcheck / балансировщика.

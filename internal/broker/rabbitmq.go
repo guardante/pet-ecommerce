@@ -1,4 +1,4 @@
-// Package broker отвечает за интеграцию с RabbitMQ: подключение, топология,
+// Package broker — интеграция с RabbitMQ: подключение, топология,
 // публикация событий и потребление сообщений.
 package broker
 
@@ -9,8 +9,8 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-// Имена топологии вынесены в константы, чтобы издатели и потребители
-// не рассинхронизировались из-за опечаток в строках.
+// Имена топологии вынесены в константы: издатели и потребители
+// не рассинхронизируются из-за опечаток в строках.
 const (
 	// ExchangeEvents — основной topic-exchange, в него публикуются все события.
 	ExchangeEvents = "events"
@@ -24,10 +24,9 @@ const (
 
 // Connect подключается к RabbitMQ и идемпотентно объявляет топологию.
 //
-// Почему идемпотентность важна: Declare объявляет сущность «если её нет» и
-// безопасен при повторных вызовах с теми же параметрами — сервис можно
-// перезапускать сколько угодно, несколько инстансов могут стартовать
-// одновременно, и топология не «сломается» и не задублируется.
+// Declare объявляет сущность «если её нет» и безопасен при повторных вызовах
+// с теми же параметрами: сервис перезапускается, инстансы стартуют одновременно —
+// топология не «ломается» и не дублируется.
 //
 // Схема потока сообщений:
 //
@@ -49,8 +48,8 @@ func Connect(uri string) (*amqp.Connection, *amqp.Channel, error) {
 
 	ch, err := conn.Channel()
 	if err != nil {
-		// Если Dial прошёл, а канал открыть не удалось — не оставляем
-		// «висящее» соединение, закрываем его вручную
+		// Если Dial прошёл, а канал открыть не удалось, соединение нужно закрыть,
+		// чтобы не осталось «висящего».
 		_ = conn.Close()
 		return nil, nil, fmt.Errorf("rabbitmq channel: %w", err)
 	}
@@ -72,7 +71,7 @@ func Connect(uri string) (*amqp.Connection, *amqp.Channel, error) {
 		return nil, nil, fmt.Errorf("declare exchange %s: %w", ExchangeDLX, err)
 	}
 
-	// DLQ объявляем ДО основной очереди: сообщения могут уехать в dead letter
+	// DLQ объявляется до основной очереди: сообщения могут уехать в dead letter
 	// раньше, чем кто-то прочитает их из основной очереди.
 	if _, err := ch.QueueDeclare(QueueNotifyEmailDead, true, false, false, false, nil); err != nil {
 		_ = ch.Close()
@@ -80,15 +79,15 @@ func Connect(uri string) (*amqp.Connection, *amqp.Channel, error) {
 		return nil, nil, fmt.Errorf("declare queue %s: %w", QueueNotifyEmailDead, err)
 	}
 
-	// '#' в topic-семантике означает «любой routing key»: в DLQ падает всё подряд.
+	// '#' в topic-семантике — «любой routing key»: в DLQ попадает всё подряд.
 	if err := ch.QueueBind(QueueNotifyEmailDead, "#", ExchangeDLX, false, nil); err != nil {
 		_ = ch.Close()
 		_ = conn.Close()
 		return nil, nil, fmt.Errorf("bind queue %s: %w", QueueNotifyEmailDead, err)
 	}
 
-	// Аргумент x-dead-letter-exchange: если сообщение из этой очереди отклонено
-	// (nack с requeue=false) или истёк TTL, оно автоматически переедет в DLX.
+	// x-dead-letter-exchange: сообщение, отклонённое с requeue=false или с истёкшим TTL,
+	// автоматически переезжает в DLX.
 	if _, err := ch.QueueDeclare(QueueNotifyEmail, true, false, false, false, amqp.Table{
 		"x-dead-letter-exchange": ExchangeDLX,
 	}); err != nil {

@@ -28,10 +28,10 @@ func NewProductRepo(client *mongo.Client, dbName string) *ProductRepo {
 	}
 }
 
-// Create сохраняет товар: генерирует _id и CreatedAt на стороне приложения,
+// Create сохраняет товар: _id и CreatedAt генерируются на стороне приложения,
 // чтобы доменная модель всегда возвращалась с заполненными полями.
 func (r *ProductRepo) Create(ctx context.Context, p domain.Product) (domain.Product, error) {
-	// ID генерируем сами (а не ждём от сервера), чтобы сразу вернуть готовый Product
+	// ID генерируется на стороне приложения, чтобы сразу вернуть готовый Product
 	p.ID = bson.NewObjectID()
 	// Всегда UTC: единая временная зона избавляет от сюрпризов при сравнении дат
 	p.CreatedAt = time.Now().UTC()
@@ -46,8 +46,8 @@ func (r *ProductRepo) Create(ctx context.Context, p domain.Product) (domain.Prod
 func (r *ProductRepo) GetByID(ctx context.Context, idHex string) (domain.Product, error) {
 	id, err := bson.ObjectIDFromHex(idHex)
 	if err != nil {
-		// Невалидный hex трактуем как «не найден», а не как ошибку клиента:
-		// так API может единообразно отвечать 404 на любые «плохие» id
+		// Невалидный hex трактуется как «не найден», а не как ошибка клиента:
+		// API единообразно отвечает 404 на любые «плохие» id
 		return domain.Product{}, ErrNotFound
 	}
 
@@ -55,7 +55,7 @@ func (r *ProductRepo) GetByID(ctx context.Context, idHex string) (domain.Product
 	err = r.coll.FindOne(ctx, bson.M{"_id": id}).Decode(&p)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
-			// Нормализуем ошибку драйвера в доменную ErrNotFound
+			// Ошибка драйвера нормализуется в доменную ErrNotFound
 			return domain.Product{}, ErrNotFound
 		}
 		return domain.Product{}, fmt.Errorf("find product: %w", err)
@@ -74,7 +74,7 @@ func (r *ProductRepo) List(ctx context.Context, category string) ([]domain.Produ
 	if err != nil {
 		return nil, fmt.Errorf("find products: %w", err)
 	}
-	// Курсор держит открытый поток с сервером — обязательно закрываем
+	// Курсор держит открытый поток с сервером — закрытие обязательно
 	defer cursor.Close(ctx)
 
 	var out []domain.Product
@@ -84,9 +84,9 @@ func (r *ProductRepo) List(ctx context.Context, category string) ([]domain.Produ
 	return out, nil
 }
 
-// Get — адаптер имени: интерфейс консумента service.ProductRepository
-// объявляет Get, а историческое имя провайдера — GetByID (его использует
-// OrderService). Делегирование выравнивает интерфейс без переименования.
+// Get — адаптер имени: интерфейс консумента service.ProductRepository объявляет Get,
+// провайдер исторически зовётся GetByID (используется OrderService);
+// делегирование выравнивает интерфейс без переименования.
 func (r *ProductRepo) Get(ctx context.Context, idHex string) (domain.Product, error) {
 	return r.GetByID(ctx, idHex)
 }
@@ -95,8 +95,8 @@ func (r *ProductRepo) Get(ctx context.Context, idHex string) (domain.Product, er
 func (r *ProductRepo) Delete(ctx context.Context, idHex string) error {
 	id, err := bson.ObjectIDFromHex(idHex)
 	if err != nil {
-		// Невалидный hex — до базы дело не дошло и не должно:
-		// документа с таким id существовать не может, честно отвечаем 404.
+		// Невалидный hex: до базы дело не доходит — документа с таким id
+		// существовать не может, ответ 404.
 		return ErrNotFound
 	}
 
@@ -105,7 +105,7 @@ func (r *ProductRepo) Delete(ctx context.Context, idHex string) error {
 		return fmt.Errorf("delete product: %w", err)
 	}
 	if res.DeletedCount == 0 {
-		// Mongo не возвращает ошибку, когда ничего не удалено — проверяем счётчик:
+		// Mongo не возвращает ошибку, когда ничего не удалено, — проверка счётчика:
 		// иначе удаление несуществующего товара выглядело бы успехом (204).
 		return ErrNotFound
 	}

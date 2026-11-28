@@ -24,7 +24,7 @@ func NewHandler(mailer *Mailer) *Handler {
 func (h *Handler) Handle(ctx context.Context, routingKey string, body []byte) error {
 	var ev domain.Event
 
-	// Битое сообщение consumer отправит в DLX: ретраить бессмысленно —
+	// Битое сообщение уйдёт в DLX: ретраить бессмысленно —
 	// сломанный JSON не починится от повторной попытки.
 	if err := json.Unmarshal(body, &ev); err != nil {
 		return fmt.Errorf("decode event: %w", err)
@@ -59,8 +59,8 @@ func (h *Handler) Handle(ctx context.Context, routingKey string, body []byte) er
 		}
 
 	default:
-		// Незнакомые события не ретраим: возвращаем nil (сообщение уйдёт в ack),
-		// чтобы новое событие из будущей версии API не завалило очередь.
+		// Незнакомые события не ретраятся (сообщение уходит в ack):
+		// новое событие из будущей версии API не должно заваливать очередь.
 		slog.Warn("unknown event kind", "kind", ev.Kind, "routing_key", routingKey)
 		return nil
 	}
@@ -69,7 +69,7 @@ func (h *Handler) Handle(ctx context.Context, routingKey string, body []byte) er
 }
 
 // remarshal перекладывает payload (map[string]any после json.Unmarshal) в конкретную структуру:
-// сериализуем обратно в JSON и разбираем в dst — проще и надёжнее ручного маппинга полей.
+// сериализация обратно в JSON и разбор в dst — проще и надёжнее ручного маппинга полей.
 func remarshal(payload any, dst any) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {

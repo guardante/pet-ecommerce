@@ -34,7 +34,7 @@ type fakeProductRepo struct {
 	lastCategory string
 }
 
-// Компилируемая проверка: фейк удовлетворяет интерфейсу консумента.
+// Проверка на этапе компиляции: фейк удовлетворяет интерфейсу консумента.
 var _ ProductRepository = (*fakeProductRepo)(nil)
 
 func newFakeProductRepo() *fakeProductRepo {
@@ -69,7 +69,7 @@ func (f *fakeProductRepo) List(_ context.Context, category string) ([]domain.Pro
 	f.listCalls++
 	f.lastCategory = category
 
-	// Реальная фильтрация по полю Category — как filter["category"] в mongo.
+	// Фильтрация по полю Category — как filter["category"] в mongo.
 	out := make([]domain.Product, 0, len(f.order))
 	for _, key := range f.order {
 		if category == "" || f.items[key].Category == category {
@@ -116,7 +116,7 @@ func seedProduct(t *testing.T, ctx context.Context, repo *fakeProductRepo, name,
 }
 
 // assertNotFoundAsIs проверяет контракт «NotFound не оборачивается»: ошибка
-// распознаётся через errors.Is и при этом совпадает с сентинелом по значению.
+// распознаётся через errors.Is и совпадает с сентинелом по значению.
 func assertNotFoundAsIs(t *testing.T, err error, op string) {
 	t.Helper()
 
@@ -314,7 +314,7 @@ func TestProductService_List(t *testing.T) {
 			if repo.lastCategory != tc.category {
 				t.Errorf("в репозиторий передана категория %q, хочу %q", repo.lastCategory, tc.category)
 			}
-			// Фейк сохраняет порядок вставки, поэтому сравниваем имена по индексам.
+			// Фейк сохраняет порядок вставки, поэтому имена сравниваются по индексам.
 			if len(got) != len(tc.wantNames) {
 				t.Fatalf("List() вернул %d товаров, хочу %d: %+v", len(got), len(tc.wantNames), got)
 			}

@@ -29,7 +29,7 @@ func (a *API) placeOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Перекладываем транспортные DTO в входной тип сервиса: HTTP-слой не протекает в бизнес-логику.
+	// Транспортные DTO перекладываются во входной тип сервиса: HTTP-слой не протекает в бизнес-логику.
 	items := make([]service.OrderInputItem, 0, len(req.Items))
 	for _, it := range req.Items {
 		items = append(items, service.OrderInputItem{
@@ -51,7 +51,7 @@ func (a *API) placeOrder(w http.ResponseWriter, r *http.Request) {
 func (a *API) getOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
-		// «abc» в пути — это ошибка клиента, а не сервера: отвечаем 400 до похода в сервис и БД.
+		// «abc» в пути — ошибка клиента, а не сервера: 400 возвращается до похода в сервис и БД.
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
 		return
 	}

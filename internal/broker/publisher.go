@@ -25,14 +25,13 @@ func (p *Publisher) Publish(ctx context.Context, routingKey string, event any) e
 		return fmt.Errorf("marshal event: %w", err)
 	}
 
-	// DeliveryMode: amqp.Persistent (= 2) помечает сообщение как персистентное —
-	// вместе с durable-очередями и exchange'ами это гарантирует, что сообщение
-	// переживёт перезапуск RabbitMQ (сообщения пишутся на диск).
+	// DeliveryMode amqp.Persistent: вместе с durable-очередями и exchange'ами
+	// сообщение переживёт перезапуск RabbitMQ (сообщения пишутся на диск).
 	err = p.ch.PublishWithContext(
 		ctx,
 		ExchangeEvents, // exchange
 		routingKey,     // routing key, например "order.created"
-		false,          // mandatory: не требуем гарантии, что кто-то подписан
+		false,          // mandatory: гарантия подписчика не требуется
 		false,          // immediate: устаревшая опция, всегда false
 		amqp.Publishing{
 			ContentType:  "application/json",

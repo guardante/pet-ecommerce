@@ -13,15 +13,13 @@ import (
 
 // Migrate применяет SQL-файлы из каталога dir в порядке сортировки имён.
 //
-// Повторный запуск безопасен (идемпотентность): каждая применённая миграция
-// отмечается в таблице schema_migrations и второй раз не выполняется.
-// Каждая миграция выполняется в транзакции — либо целиком, либо никак:
-// наполовину применённая схема хуже, чем не применённая вовсе.
+// Повторный запуск безопасен: применённые миграции отмечаются в schema_migrations
+// и второй раз не выполняются. Каждая выполняется в транзакции — либо целиком,
+// либо никак: наполовину применённая схема хуже, чем не применённая вовсе.
 func Migrate(ctx context.Context, dsn string, dir string) error {
-	// Простои протокол здесь обязателен: файлы миграций содержат сразу несколько
-	// SQL-statement. Расширенный протокол pgx (используется по умолчанию) умеет
-	// выполнять за один Exec только один statement и упадёт с ошибкой на
-	// мультистейтменте; simple protocol отправляет SQL как есть.
+	// Простой протокол обязателен: файлы миграций содержат несколько SQL-statement,
+	// а расширенный протокол pgx (по умолчанию) выполняет за один Exec только один
+	// statement и падает на мультистейтменте; simple protocol отправляет SQL как есть.
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return fmt.Errorf("parse dsn: %w", err)
@@ -34,8 +32,8 @@ func Migrate(ctx context.Context, dsn string, dir string) error {
 	}
 	defer conn.Close(ctx)
 
-	// Таблица учёта применённых миграций: имя файла — первичный ключ,
-	// поэтому одну и ту же миграцию физически нельзя записать дважды.
+	// Имя файла — первичный ключ таблицы учёта: одну и ту же миграцию
+	// физически невозможно записать дважды.
 	const schemaSQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	name       TEXT PRIMARY KEY,
 	applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -49,9 +47,8 @@ func Migrate(ctx context.Context, dsn string, dir string) error {
 		return fmt.Errorf("read migrations dir %q: %w", dir, err)
 	}
 
-	// Собираем только *.sql и сортируем: os.ReadDir возвращает имена
-	// в отсортированном виде, но порядок применения важен, поэтому фиксируем
-	// сортировку явно и не полагаемся на поведение ReadDir.
+	// Только *.sql и явная сортировка: порядок применения важен,
+	// на поведение ReadDir полагаться нельзя.
 	var files []string
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
@@ -88,8 +85,8 @@ func Migrate(ctx context.Context, dsn string, dir string) error {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
-		// Отметку о применении пишем в той же транзакции, что и саму миграцию:
-		// тогда «схема обновлена, но не отмечена» невозможно даже при сбое.
+		// Отметка о применении — в той же транзакции, что и миграция:
+		// «схема обновлена, но не отмечена» невозможно даже при сбое.
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO schema_migrations (name) VALUES ($1)`, name,
 		); err != nil {

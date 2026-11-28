@@ -32,15 +32,14 @@ func (r *OrderRepo) Create(ctx context.Context, o domain.Order) (domain.Order, e
 	if err != nil {
 		return domain.Order{}, fmt.Errorf("begin order tx: %w", err)
 	}
-	// Rollback в defer — страховка при любом выходе с ошибкой. После успешного
-	// Commit он становится no-op (возвращает ошибку, которую мы игнорируем),
-	// поэтому отдельная ветка «если закоммитили — не откатывать» не нужна.
+	// Rollback в defer — страховка при любом выходе с ошибкой; после успешного
+	// Commit он становится no-op, отдельная ветка «если закоммитили — не откатывать» не нужна.
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op после Commit, см. комментарий выше
 
 	o.CreatedAt = time.Now().UTC()
 
-	// Статус 'new' проставляет БД по умолчанию, но пишем его явно —
-	// так смысл записи виден прямо из запроса.
+	// Статус 'new' проставляется БД по умолчанию, но пишется явно —
+	// смысл записи виден из запроса.
 	err = tx.QueryRow(ctx,
 		`INSERT INTO orders (user_id, status, total_cents, created_at)
 		 VALUES ($1, 'new', $2, $3)
@@ -89,7 +88,7 @@ func (r *OrderRepo) GetByID(ctx context.Context, id int64) (domain.Order, error)
 	if err != nil {
 		return domain.Order{}, fmt.Errorf("select order items for order %d: %w", id, err)
 	}
-	// rows обязательно закрываем: незакрытый rows удерживает соединение,
+	// rows закрывается обязательно: незакрытый rows удерживает соединение,
 	// и оно не вернётся в пул.
 	defer rows.Close()
 
@@ -100,7 +99,7 @@ func (r *OrderRepo) GetByID(ctx context.Context, id int64) (domain.Order, error)
 		}
 		o.Items = append(o.Items, item)
 	}
-	// rows.Err проверяем после цикла: итерация могла оборваться из-за ошибки сети.
+	// rows.Err проверяется после цикла: итерация могла оборваться из-за ошибки сети.
 	if err := rows.Err(); err != nil {
 		return domain.Order{}, fmt.Errorf("iterate order items: %w", err)
 	}

@@ -18,9 +18,8 @@ type OrderInputItem struct {
 	Quantity  int
 }
 
-// OrderService — самое интересное место проекта: здесь сходятся две базы.
-// Товары читаем из MongoDB (каталог), заказ пишем в Postgres (транзакции
-// и целостность), затем публикуем событие в RabbitMQ.
+// OrderService — оформление заказов: товары читаются из MongoDB (каталог),
+// заказ пишется в Postgres (транзакции и целостность), событие уходит в RabbitMQ.
 type OrderService struct {
 	orders    *postgres.OrderRepo
 	users     *postgres.UserRepo
@@ -47,7 +46,7 @@ func NewOrderService(
 // Place оформляет заказ: валидирует позиции, проверяет покупателя,
 // снимает актуальные данные товаров из каталога и сохраняет заказ.
 func (s *OrderService) Place(ctx context.Context, userEmail string, items []OrderInputItem) (domain.Order, error) {
-	// Пустой заказ и нулевые количества отсекаем до походов в базы.
+	// Пустой заказ и нулевые количества отсекаются до походов в базы.
 	if len(items) == 0 {
 		return domain.Order{}, fmt.Errorf("%w: order must have items", ErrValidation)
 	}
@@ -72,9 +71,8 @@ func (s *OrderService) Place(ctx context.Context, userEmail string, items []Orde
 			return domain.Order{}, fmt.Errorf("find product %s: %w", in.ProductID, err)
 		}
 
-		// PriceCents берём из каталога, а не от клиента: фиксируем цену
-		// на момент покупки (снапшот), чтобы история заказа не зависела
-		// от будущих изменений цен.
+		// Цена фиксируется на момент покупки (из каталога, а не от клиента):
+		// история заказа не зависит от будущих изменений цен.
 		order.Items = append(order.Items, domain.OrderItem{
 			ProductID:  in.ProductID,
 			Name:       p.Name,
@@ -100,12 +98,11 @@ func (s *OrderService) Place(ctx context.Context, userEmail string, items []Orde
 		},
 	})
 	if err != nil {
-		// Заказ уже записан в Postgres, поэтому фейлить запрос ради
-		// неудавшейся публикации нельзя — клиент получит «ошибку», хотя
-		// заказ на самом деле оформлен. Логируем warning и продолжаем.
-		// В продакшене для гарантии используют транзакционный outbox:
-		// событие пишется в БД в одной транзакции с заказом и публикуется
-		// отдельным воркером. Для учебного проекта достаточно лога.
+		// Заказ уже записан в Postgres: фейлить запрос из-за неудавшейся
+		// публикации нельзя — клиент получил бы «ошибку», хотя заказ оформлен.
+		// Гарантированная доставка в проде — транзакционный outbox (событие
+		// в одной транзакции с заказом, публикация отдельным воркером);
+		// здесь достаточно лога.
 		slog.Warn("order placed but event publish failed",
 			"order_id", order.ID,
 			"err", err,

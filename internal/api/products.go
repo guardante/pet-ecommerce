@@ -27,7 +27,7 @@ func (a *API) createProduct(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Attributes — произвольные атрибуты категории (размер, порода, вкус корма и т.п.).
-	// Сохраняем «как есть» без миграций: гибкая схема — главное преимущество Mongo перед Postgres.
+	// Сохраняются «как есть» без миграций: гибкая схема — главное преимущество Mongo.
 	p := domain.Product{
 		Name:       req.Name,
 		Category:   req.Category,
@@ -80,7 +80,6 @@ func (a *API) deleteProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 204 — успешное удаление, тела нет: возвращать нечего, а 200 с пустым
-	// телом ломает клиентов, ожидающих JSON.
+	// 204 без тела: возвращать нечего, а 200 с пустым телом ломает клиентов, ожидающих JSON.
 	w.WriteHeader(http.StatusNoContent)
 }

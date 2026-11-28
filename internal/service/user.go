@@ -12,10 +12,9 @@ import (
 	"pet-ecommerce/internal/storage/postgres"
 )
 
-// UserService отвечает за регистрацию и поиск пользователей.
-// Про SMTP и отправку писем он ничего не знает: письмо-приветствие
-// отправляет отдельный процесс notifier, подписанный на событие
-// user.registered — так разделение ответственности делается через событие.
+// UserService отвечает за регистрацию и поиск пользователей. Письмо-приветствие
+// отправляет отдельный процесс notifier, подписанный на событие user.registered:
+// разделение ответственности через событие.
 type UserService struct {
 	repo      *postgres.UserRepo
 	publisher *broker.Publisher
@@ -30,8 +29,8 @@ func NewUserService(repo *postgres.UserRepo, publisher *broker.Publisher) *UserS
 func (s *UserService) Register(ctx context.Context, email, name string) (domain.User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 
-	// Валидация минимальная, но честная: нормализуем email и требуем "@",
-	// а имя не даём оставлять пустым.
+	// Валидация минимальная: email нормализуется и должен содержать «@»,
+	// имя не может быть пустым.
 	if email == "" || !strings.Contains(email, "@") {
 		return domain.User{}, fmt.Errorf("%w: invalid email", ErrValidation)
 	}
@@ -54,12 +53,11 @@ func (s *UserService) Register(ctx context.Context, email, name string) (domain.
 		},
 	})
 	if err != nil {
-		// Пользователь уже создан в БД, поэтому откатывать операцию и
-		// возвращать ошибку клиенту было бы хуже: регистрации на самом деле
-		// состоялась. Пишем warning и продолжаем.
-		// В продакшене для гарантии доставки события используют транзакционный
-		// outbox: событие пишется в БД в одной транзакции с основной сущностью
-		// и публикуется отдельным воркером. Для учебного проекта просто логируем.
+		// Пользователь уже создан в БД: откат и ошибка клиенту сделали бы только хуже —
+		// регистрация состоялась. Лог warning, запрос продолжается.
+		// Гарантированная доставка в проде — транзакционный outbox (событие
+		// в одной транзакции с сущностью, публикация отдельным воркером);
+		// здесь достаточно лога.
 		slog.Warn("user registered but event publish failed",
 			"user_id", u.ID,
 			"err", err,

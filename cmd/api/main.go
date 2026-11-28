@@ -1,4 +1,4 @@
-// api — HTTP-сервер приложения: подключается к Postgres, Mongo и RabbitMQ
+// api — HTTP-сервер: подключается к Postgres, Mongo и RabbitMQ
 // и обслуживает REST API на chi.
 package main
 
@@ -20,8 +20,7 @@ import (
 	"pet-ecommerce/internal/storage/postgres"
 )
 
-// check — helper для этапа инициализации: ошибка на старте фатальна,
-// смысла продолжать без БД или брокера нет.
+// check прерывает инициализацию при ошибке: без БД или брокера продолжать нет смысла.
 func check(err error, what string) {
 	if err != nil {
 		slog.Error("failed to connect", "what", what, "err", err)
@@ -30,11 +29,11 @@ func check(err error, what string) {
 }
 
 func main() {
-	// 1. Конфиг из переменных окружения и структурированные логи в stdout.
+	// 1. Конфиг из переменных окружения, структурированные логи в stdout.
 	cfg := config.Load()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
 
-	// 2. Контекст, который отменяется по SIGINT/SIGTERM (Ctrl+C, docker stop):
+	// 2. Контекст отменяется по SIGINT/SIGTERM (Ctrl+C, docker stop):
 	// сигнал превращается в ctx.Done(), и все этапы завершения видят отмену.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -44,8 +43,8 @@ func main() {
 	check(err, "postgres")
 	defer pgPool.Close()
 
-	// 4. Миграции применяем при старте: схема БД актуальна до первых запросов.
-	// Путь относительный, поэтому запускать из корня проекта.
+	// 4. Миграции применяются при старте: схема БД актуальна до первых запросов.
+	// Путь относительный — запускать из корня проекта.
 	if err := postgres.Migrate(ctx, cfg.PostgresDSN, "migrations"); err != nil {
 		slog.Error("migrations failed", "err", err)
 		os.Exit(1)
@@ -68,7 +67,7 @@ func main() {
 	publisher := broker.NewPublisher(rabbitCh)
 
 	// 8. Сервисы — бизнес-логика поверх репозиториев; publisher нужен для публикации
-	// событий (order.created, user.registered), которые потом заберёт notifier.
+	// событий (order.created, user.registered), которые заберёт notifier.
 	userSvc := service.NewUserService(userRepo, publisher)
 	productSvc := service.NewProductService(productRepo)
 	orderSvc := service.NewOrderService(orderRepo, userRepo, productRepo, publisher)
@@ -83,13 +82,13 @@ func main() {
 	go func() {
 		slog.Info("api listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			// ErrServerClosed — штатный ответ после Shutdown, его игнорируем; остальное — падение.
+			// ErrServerClosed — штатный ответ после Shutdown; остальное — падение.
 			slog.Error("listen failed", "err", err)
-			stop() // отменяем контекст, чтобы main дошёл до Shutdown
+			stop() // отмена контекста, чтобы main дошёл до Shutdown
 		}
 	}()
 
-	// 11. Блокируемся до Ctrl+C (или ошибки листенера выше).
+	// 11. Блокировка до Ctrl+C (или ошибки листенера выше).
 	<-ctx.Done()
 	slog.Info("shutting down")
 
