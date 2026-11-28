@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"pet-ecommerce/internal/auth"
 	"pet-ecommerce/internal/service"
 )
 
@@ -15,14 +16,20 @@ type orderItemReq struct {
 	Quantity  int    `json:"quantity"`
 }
 
-// placeOrderReq — тело запроса на оформление заказа.
+// placeOrderReq — тело запроса на оформление заказа. Покупатель берётся
+// из токена (auth.UserID), поэтому в теле не передаётся.
 type placeOrderReq struct {
-	UserEmail string         `json:"user_email"`
-	Items     []orderItemReq `json:"items"`
+	Items []orderItemReq `json:"items"`
 }
 
 // placeOrder обрабатывает POST /orders.
 func (a *API) placeOrder(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
 	var req placeOrderReq
 	if err := decodeJSON(r, &req); err != nil {
 		respondErr(w, err)
@@ -38,7 +45,7 @@ func (a *API) placeOrder(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	order, err := a.orders.Place(r.Context(), req.UserEmail, items)
+	order, err := a.orders.Place(r.Context(), userID, items)
 	if err != nil {
 		respondErr(w, err)
 		return
@@ -47,8 +54,14 @@ func (a *API) placeOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, order)
 }
 
-// getOrder обрабатывает GET /orders/{id}.
+// getOrder обрабатывает GET /orders/{id}: заказ виден владельцу или админу.
 func (a *API) getOrder(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
 		// «abc» в пути — ошибка клиента, а не сервера: 400 возвращается до похода в сервис и БД.
@@ -56,11 +69,28 @@ func (a *API) getOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, err := a.orders.Get(r.Context(), id)
+	order, err := a.orders.Get(r.Context(), id, userID, auth.UserRole(r.Context()))
 	if err != nil {
 		respondErr(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, order)
+}
+
+// listMyOrders обрабатывает GET /orders/my — заказы текущего пользователя.
+func (a *API) listMyOrders(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
+	orders, err := a.orders.GetList(r.Context(), userID)
+	if err != nil {
+		respondErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, orders)
 }

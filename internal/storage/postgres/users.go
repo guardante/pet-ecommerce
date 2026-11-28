@@ -31,18 +31,18 @@ func NewUserRepo(pool *pgxpool.Pool) *UserRepo {
 	return &UserRepo{pool: pool}
 }
 
-// Create вставляет пользователя и возвращает его с заполненными ID и CreatedAt.
-func (r *UserRepo) Create(ctx context.Context, email, name string) (domain.User, error) {
+// Create вставляет пользователя с паролем и ролью, возвращает запись с заполненными ID и CreatedAt.
+func (r *UserRepo) Create(ctx context.Context, email, name, passwordHash, role string) (domain.User, error) {
 	// UTC везде: TIMESTAMPTZ хранит момент времени, а единая таймзона
 	// избавляет от сюрпризов при сравнении и сериализации дат.
 	createdAt := time.Now().UTC()
 
 	u := domain.User{Email: email, Name: name}
 	err := r.pool.QueryRow(ctx,
-		`INSERT INTO users (email, name, created_at) VALUES ($1, $2, $3)
-		 RETURNING id, created_at`,
-		email, name, createdAt,
-	).Scan(&u.ID, &u.CreatedAt)
+		`INSERT INTO users (email, name, password_hash, role, created_at) VALUES ($1, $2, $3, $4, $5)
+		 RETURNING id, role, created_at`,
+		email, name, passwordHash, role, createdAt,
+	).Scan(&u.ID, &u.Role, &u.CreatedAt)
 	if err != nil {
 		// 23505 — код Postgres для нарушения unique constraint: у users.email
 		// стоит UNIQUE, значит пользователь с таким email уже существует.
@@ -56,20 +56,48 @@ func (r *UserRepo) Create(ctx context.Context, email, name string) (domain.User,
 	return u, nil
 }
 
-// GetByEmail возвращает пользователя по email или ErrNotFound.
-func (r *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, error) {
+// userColumns — список колонок пользователя для SELECT: единый источник,
+// чтобы GetByEmail и GetByID не разъехались при добавлении новых полей.
+const userColumns = `id, email, name, role, password_hash, created_at`
+
+func scanUser(row pgx.Row) (domain.User, error) {
 	var u domain.User
-	err := r.pool.QueryRow(ctx,
-		`SELECT id, email, name, created_at FROM users WHERE email = $1`,
-		email,
-	).Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.PasswordHash, &u.CreatedAt)
 	if err != nil {
 		// pgx.ErrNoRows заменяется на свою ErrNotFound, чтобы ошибка
 		// драйвера не протекала наружу.
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.User{}, ErrNotFound
 		}
-		return domain.User{}, fmt.Errorf("select user by email: %w", err)
+		return domain.User{}, fmt.Errorf("scan user: %w", err)
 	}
 	return u, nil
+}
+
+// GetByEmail возвращает пользователя по email или ErrNotFound.
+func (r *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, error) {
+	return scanUser(r.pool.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM users WHERE email = $1`,
+		email,
+	))
+}
+
+// UpdateAuthData заменяет пароль и роль пользователя. Нужен bootstrap'у:
+// учётки, созданные до миграции 002, имеют пустой password_hash и не могут войти.
+func (r *UserRepo) UpdateAuthData(ctx context.Context, id int64, passwordHash, role string) error {
+	if _, err := r.pool.Exec(ctx,
+		`UPDATE users SET password_hash = $2, role = $3 WHERE id = $1`,
+		id, passwordHash, role,
+	); err != nil {
+		return fmt.Errorf("update user auth %d: %w", id, err)
+	}
+	return nil
+}
+
+// GetByID возвращает пользователя по id или ErrNotFound.
+func (r *UserRepo) GetByID(ctx context.Context, id int64) (domain.User, error) {
+	return scanUser(r.pool.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM users WHERE id = $1`,
+		id,
+	))
 }

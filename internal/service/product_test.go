@@ -28,6 +28,7 @@ type fakeProductRepo struct {
 	createCalls int
 	getCalls    int
 	listCalls   int
+	updateCalls int
 	deleteCalls int
 
 	// lastCategory — аргумент последнего List (проверка проброса фильтра).
@@ -77,6 +78,25 @@ func (f *fakeProductRepo) List(_ context.Context, category string) ([]domain.Pro
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeProductRepo) Update(_ context.Context, id string, p domain.Product) (domain.Product, error) {
+	f.updateCalls++
+	if _, err := bson.ObjectIDFromHex(id); err != nil {
+		return domain.Product{}, errFakeNotFound
+	}
+	stored, ok := f.items[id]
+	if !ok {
+		return domain.Product{}, errFakeNotFound
+	}
+	// Как в mongo.ProductRepo: поля и attributes заменяются, _id и CreatedAt сохраняются.
+	stored.Name = p.Name
+	stored.Category = p.Category
+	stored.PriceCents = p.PriceCents
+	stored.Stock = p.Stock
+	stored.Attributes = p.Attributes
+	f.items[id] = stored
+	return stored, nil
 }
 
 func (f *fakeProductRepo) Delete(_ context.Context, id string) error {
@@ -364,5 +384,120 @@ func TestProductService_Delete(t *testing.T) {
 
 		err := svc.Delete(ctx, "not-a-hex")
 		assertNotFoundAsIs(t, err, "Delete(invalid hex)")
+	})
+}
+
+func TestProductService_Update(t *testing.T) {
+	ctx := context.Background()
+
+	// Правила валидации едины для Create и Update (validateProduct):
+	// невалидный документ отклоняется до mongo и до репозитория не доходит.
+	tests := []struct {
+		name           string
+		in             domain.Product
+		wantValidation bool
+	}{
+		{
+			name:           "empty name",
+			in:             domain.Product{Name: "", Category: "toys", PriceCents: 990},
+			wantValidation: true,
+		},
+		{
+			name:           "empty category",
+			in:             domain.Product{Name: "Rubber bone", Category: "", PriceCents: 990},
+			wantValidation: true,
+		},
+		{
+			name:           "zero price",
+			in:             domain.Product{Name: "Rubber bone", Category: "toys", PriceCents: 0},
+			wantValidation: true,
+		},
+		{
+			name:           "negative price",
+			in:             domain.Product{Name: "Rubber bone", Category: "toys", PriceCents: -1},
+			wantValidation: true,
+		},
+		{
+			name: "valid product",
+			in: domain.Product{
+				Name:       "Rubber bone XL",
+				Category:   "toys",
+				PriceCents: 1490,
+				Stock:      3,
+				Attributes: bson.M{"size": "XL"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newFakeProductRepo()
+			svc := NewProductService(repo)
+			seeded := seedProduct(t, ctx, repo, "Rubber bone", "toys", 590)
+
+			got, err := svc.Update(ctx, seeded.ID.Hex(), tc.in)
+
+			if tc.wantValidation {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("Update() err = %v, хочу обёртку ErrValidation (проверка через errors.Is)", err)
+				}
+				if repo.updateCalls != 0 {
+					t.Errorf("repo.Update вызван %d раз, ожидалось 0: невалидный товар не должен доходить до хранилища", repo.updateCalls)
+				}
+				// Отклонённый Update не должен испортить существующий документ.
+				if stored := repo.items[seeded.ID.Hex()]; !reflect.DeepEqual(stored, seeded) {
+					t.Errorf("невалидный Update испортил документ: было %+v, стало %+v", seeded, stored)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("Update() неожиданная ошибка: %v", err)
+			}
+			if repo.updateCalls != 1 {
+				t.Fatalf("repo.Update вызван %d раз, ожидался 1", repo.updateCalls)
+			}
+			if got.ID != seeded.ID {
+				t.Errorf("ID = %v, хочу прежний %v: Update не порождает новый документ", got.ID, seeded.ID)
+			}
+			if !got.CreatedAt.Equal(seeded.CreatedAt) {
+				t.Errorf("CreatedAt = %v, хочу прежний %v: Update не трогает время создания", got.CreatedAt, seeded.CreatedAt)
+			}
+			if got.Name != tc.in.Name || got.Category != tc.in.Category ||
+				got.PriceCents != tc.in.PriceCents || got.Stock != tc.in.Stock {
+				t.Errorf("Update() = %+v, хочу обновлённые поля из %+v", got, tc.in)
+			}
+			if !reflect.DeepEqual(got.Attributes, tc.in.Attributes) {
+				t.Errorf("Attributes = %v, хочу %v", got.Attributes, tc.in.Attributes)
+			}
+			stored, ok := repo.items[seeded.ID.Hex()]
+			if !ok {
+				t.Fatalf("товар %s пропал из репозитория после Update", seeded.ID.Hex())
+			}
+			if !reflect.DeepEqual(stored, got) {
+				t.Errorf("сохранённый товар = %+v, а возвращён %+v", stored, got)
+			}
+		})
+	}
+}
+
+func TestProductService_Update_Errors(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("unknown id is not found as is", func(t *testing.T) {
+		repo := newFakeProductRepo()
+		svc := NewProductService(repo)
+		unknown := bson.NewObjectID().Hex()
+
+		_, err := svc.Update(ctx, unknown, domain.Product{Name: "Rubber bone", Category: "toys", PriceCents: 590})
+		assertNotFoundAsIs(t, err, "Update(unknown id)")
+	})
+
+	t.Run("invalid hex id is not found", func(t *testing.T) {
+		repo := newFakeProductRepo()
+		svc := NewProductService(repo)
+
+		_, err := svc.Update(ctx, "not-a-hex", domain.Product{Name: "Rubber bone", Category: "toys", PriceCents: 590})
+		assertNotFoundAsIs(t, err, "Update(invalid hex)")
 	})
 }

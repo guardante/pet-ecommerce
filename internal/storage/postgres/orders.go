@@ -66,6 +66,80 @@ func (r *OrderRepo) Create(ctx context.Context, o domain.Order) (domain.Order, e
 	return o, nil
 }
 
+// ListByUser возвращает заказы пользователя вместе с позициями, отсортированные
+// по created_at по убыванию (свежие сверху).
+//
+// Позиции собираются одним запросом через ANY($1) по всем order_id сразу:
+// запрос на каждый заказ дал бы классический N+1.
+func (r *OrderRepo) ListByUser(ctx context.Context, userID int64) ([]domain.Order, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, user_id, status, total_cents, created_at
+		 FROM orders WHERE user_id = $1
+		 ORDER BY created_at DESC`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("select orders of user %d: %w", userID, err)
+	}
+	defer rows.Close()
+
+	orders := make([]domain.Order, 0)
+	ids := make([]int64, 0)
+	for rows.Next() {
+		var o domain.Order
+		if err := rows.Scan(&o.ID, &o.UserID, &o.Status, &o.TotalCents, &o.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan order of user %d: %w", userID, err)
+		}
+		orders = append(orders, o)
+		ids = append(ids, o.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate orders of user %d: %w", userID, err)
+	}
+	if len(ids) == 0 {
+		// Пустой непустой-"nil" срез: клиент получает [], а не null.
+		return orders, nil
+	}
+
+	// items — позиции, сгруппированные по order_id: один запрос вместо запроса на заказ.
+	itemsByOrder, err := r.itemsByOrderIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range orders {
+		orders[i].Items = itemsByOrder[orders[i].ID]
+	}
+	return orders, nil
+}
+
+// itemsByOrderIDs загружает позиции для перечисленных заказов одним запросом
+// и возвращает их сгруппированными по order_id.
+func (r *OrderRepo) itemsByOrderIDs(ctx context.Context, orderIDs []int64) (map[int64][]domain.OrderItem, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT order_id, product_id, name, quantity, price_cents
+		 FROM order_items WHERE order_id = ANY($1)`,
+		orderIDs,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("select order items for orders %v: %w", orderIDs, err)
+	}
+	defer rows.Close()
+
+	items := make(map[int64][]domain.OrderItem, len(orderIDs))
+	for rows.Next() {
+		var orderID int64
+		var item domain.OrderItem
+		if err := rows.Scan(&orderID, &item.ProductID, &item.Name, &item.Quantity, &item.PriceCents); err != nil {
+			return nil, fmt.Errorf("scan order item: %w", err)
+		}
+		items[orderID] = append(items[orderID], item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate order items: %w", err)
+	}
+	return items, nil
+}
+
 // GetByID возвращает заказ по id вместе с позициями (два запроса:
 // сначала сам заказ, затем его позиции).
 func (r *OrderRepo) GetByID(ctx context.Context, id int64) (domain.Order, error) {

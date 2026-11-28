@@ -37,6 +37,9 @@ func respondErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	case errors.Is(err, postgres.ErrAlreadyExists):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "already exists"})
+	case errors.Is(err, service.ErrInvalidCredentials):
+		// 401 без деталей: неверный пароль и несуществующий email неразличимы.
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
 	default:
 		// Детали внутренней ошибки клиенту не выдаются: там могут быть DSN, SQL, пути.
 		// Для отладки они всё равно попадут в лог через middleware.Logger/Recoverer.

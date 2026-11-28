@@ -6,9 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"pet-ecommerce/internal/broker"
 	"pet-ecommerce/internal/domain"
-	"pet-ecommerce/internal/storage/mongo"
 	"pet-ecommerce/internal/storage/postgres"
 )
 
@@ -18,22 +16,32 @@ type OrderInputItem struct {
 	Quantity  int
 }
 
+// OrderRepository — интерфейс консумента, объявлен на стороне сервиса,
+// а не провайдера (postgres.OrderRepo): тесты подменяют реализацию фейком.
+// Контракт: «нет записи» — postgres.ErrNotFound.
+type OrderRepository interface {
+	Create(ctx context.Context, o domain.Order) (domain.Order, error)
+	GetByID(ctx context.Context, id int64) (domain.Order, error)
+	ListByUser(ctx context.Context, userID int64) ([]domain.Order, error)
+}
+
 // OrderService — оформление заказов: товары читаются из MongoDB (каталог),
 // заказ пишется в Postgres (транзакции и целостность), событие уходит в RabbitMQ.
+// Зависимости — интерфейсы консумента: хранилище и публикация подменяются фейками в тестах.
 type OrderService struct {
-	orders    *postgres.OrderRepo
-	users     *postgres.UserRepo
-	products  *mongo.ProductRepo
-	publisher *broker.Publisher
+	orders    OrderRepository
+	users     UserRepository
+	products  ProductRepository
+	publisher EventPublisher
 }
 
 // NewOrderService собирает сервис из двух SQL-репозиториев,
-// одного NoSQL-репозитория и публикатора брокера.
+// одного NoSQL-репозитория и публикатора событий (broker.Publisher или его fake).
 func NewOrderService(
-	orders *postgres.OrderRepo,
-	users *postgres.UserRepo,
-	products *mongo.ProductRepo,
-	publisher *broker.Publisher,
+	orders OrderRepository,
+	users UserRepository,
+	products ProductRepository,
+	publisher EventPublisher,
 ) *OrderService {
 	return &OrderService{
 		orders:    orders,
@@ -43,9 +51,9 @@ func NewOrderService(
 	}
 }
 
-// Place оформляет заказ: валидирует позиции, проверяет покупателя,
+// Place оформляет заказ для указанного пользователя: валидирует позиции,
 // снимает актуальные данные товаров из каталога и сохраняет заказ.
-func (s *OrderService) Place(ctx context.Context, userEmail string, items []OrderInputItem) (domain.Order, error) {
+func (s *OrderService) Place(ctx context.Context, userID int64, items []OrderInputItem) (domain.Order, error) {
 	// Пустой заказ и нулевые количества отсекаются до походов в базы.
 	if len(items) == 0 {
 		return domain.Order{}, fmt.Errorf("%w: order must have items", ErrValidation)
@@ -56,7 +64,9 @@ func (s *OrderService) Place(ctx context.Context, userEmail string, items []Orde
 		}
 	}
 
-	user, err := s.users.GetByEmail(ctx, userEmail)
+	// Пользователь приходит из токена; проверка существования нужна и ради
+	// email в событии order.created — notifier шлёт письмо на этот адрес.
+	user, err := s.users.GetByID(ctx, userID)
 	if err != nil {
 		return domain.Order{}, fmt.Errorf("find user: %w", err)
 	}
@@ -66,7 +76,8 @@ func (s *OrderService) Place(ctx context.Context, userEmail string, items []Orde
 		Status: "new",
 	}
 	for _, in := range items {
-		p, err := s.products.GetByID(ctx, in.ProductID)
+		// Get — имя метода в интерфейсе консумента; провайдер зовёт его GetByID.
+		p, err := s.products.Get(ctx, in.ProductID)
 		if err != nil {
 			return domain.Order{}, fmt.Errorf("find product %s: %w", in.ProductID, err)
 		}
@@ -112,7 +123,22 @@ func (s *OrderService) Place(ctx context.Context, userEmail string, items []Orde
 	return order, nil
 }
 
-// Get возвращает заказ по id — тонкая обёртка над репозиторием.
-func (s *OrderService) Get(ctx context.Context, id int64) (domain.Order, error) {
-	return s.orders.GetByID(ctx, id)
+// Get возвращает заказ по id, если запрашивающий — его владелец или админ.
+func (s *OrderService) Get(ctx context.Context, id int64, requesterID int64, requesterRole string) (domain.Order, error) {
+	order, err := s.orders.GetByID(ctx, id)
+	if err != nil {
+		return domain.Order{}, err
+	}
+
+	// Чужой заказ неотличим от несуществующего (404, а не 403):
+	// перебор id не раскрывает, какие заказы у других пользователей есть.
+	if order.UserID != requesterID && requesterRole != domain.RoleAdmin {
+		return domain.Order{}, postgres.ErrNotFound
+	}
+	return order, nil
+}
+
+// GetList возвращает заказы пользователя, свежие сверху.
+func (s *OrderService) GetList(ctx context.Context, userID int64) ([]domain.Order, error) {
+	return s.orders.ListByUser(ctx, userID)
 }

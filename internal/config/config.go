@@ -9,17 +9,24 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// DefaultJWTSecret — дефолт секрета для локальной разработки; имя публичное,
+// чтобы main предупредил о работе «на дефолте».
+const DefaultJWTSecret = "dev-secret-change-me"
+
 // Config — все внешние параметры (адреса, DSN, строки подключения).
 // Поля публичные, чтобы main раскладывал их по конструкторам сервисов.
 type Config struct {
-	HTTPAddr    string
-	PostgresDSN string
-	MongoURI    string
-	MongoDB     string
-	RabbitURI   string
-	SMTPHost    string
-	SMTPPort    string
-	SMTPFrom    string
+	HTTPAddr      string
+	PostgresDSN   string
+	MongoURI      string
+	MongoDB       string
+	RabbitURI     string
+	SMTPHost      string
+	SMTPPort      string
+	SMTPFrom      string
+	JWTSecret     string
+	AdminEmail    string
+	AdminPassword string
 }
 
 // Load читает переменные окружения (подхватывая .env, если он есть)
@@ -38,6 +45,12 @@ func Load() *Config {
 		SMTPHost:    get("SMTP_HOST", "localhost"),
 		SMTPPort:    get("SMTP_PORT", "1025"),
 		SMTPFrom:    get("SMTP_FROM", "petshop@example.com"),
+
+		// Дефолт секрета — только для локальной разработки.
+		JWTSecret: get("JWT_SECRET", DefaultJWTSecret),
+		// Пустые AdminEmail/AdminPassword — bootstrap админа пропускается.
+		AdminEmail:    get("ADMIN_EMAIL", ""),
+		AdminPassword: get("ADMIN_PASSWORD", ""),
 	}
 }
 

@@ -12,13 +12,21 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"pet-ecommerce/internal/api"
+	"pet-ecommerce/internal/auth"
 	"pet-ecommerce/internal/broker"
 	"pet-ecommerce/internal/config"
+	"pet-ecommerce/internal/domain"
 	"pet-ecommerce/internal/service"
 	"pet-ecommerce/internal/storage/mongo"
 	"pet-ecommerce/internal/storage/postgres"
 )
+
+// jwtTTL — время жизни выданного токена; компромисс между удобством
+// и окном риска украденного токена.
+const jwtTTL = 24 * time.Hour
 
 // check прерывает инициализацию при ошибке: без БД или брокера продолжать нет смысла.
 func check(err error, what string) {
@@ -26,6 +34,41 @@ func check(err error, what string) {
 		slog.Error("failed to connect", "what", what, "err", err)
 		os.Exit(1)
 	}
+}
+
+// bootstrapAdmin создаёт администратора; если пользователь с таким email уже
+// существует, но без пароля (создан до миграции 002), — задаёт ему хеш и роль.
+func bootstrapAdmin(ctx context.Context, users *postgres.UserRepo, email, password string) {
+	// Хеш считается до Create; пароль в открытом виде дальше main не идёт.
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		slog.Error("admin bootstrap failed", "err", err)
+		return
+	}
+
+	u, err := users.GetByEmail(ctx, email)
+	switch {
+	case err == nil && u.PasswordHash == "":
+		// Учётка без хеша не вошла бы никогда: досоздаём пароль и роль admin.
+		if err := users.UpdateAuthData(ctx, u.ID, string(hash), domain.RoleAdmin); err != nil {
+			slog.Error("admin bootstrap failed", "err", err)
+			return
+		}
+		slog.Info("admin user bootstrapped", "email", email)
+		return
+	case err == nil:
+		slog.Info("admin user already exists, bootstrap skipped", "email", email)
+		return
+	case !errors.Is(err, postgres.ErrNotFound):
+		slog.Error("admin bootstrap failed", "err", err)
+		return
+	}
+
+	if _, err := users.Create(ctx, email, "admin", string(hash), domain.RoleAdmin); err != nil {
+		slog.Error("admin bootstrap failed", "err", err)
+		return
+	}
+	slog.Info("admin user bootstrapped", "email", email)
 }
 
 func main() {
@@ -66,19 +109,32 @@ func main() {
 	productRepo := mongo.NewProductRepo(mongoClient, cfg.MongoDB)
 	publisher := broker.NewPublisher(rabbitCh)
 
-	// 8. Сервисы — бизнес-логика поверх репозиториев; publisher нужен для публикации
+	// 8. Bootstrap админа: без учётки с ролью admin админские маршруты
+	// (изменение каталога) недоступны никому. Настройка через окружение,
+	// чтобы пароль не попадал в код и репозиторий.
+	if cfg.AdminEmail != "" && cfg.AdminPassword != "" {
+		bootstrapAdmin(ctx, userRepo, cfg.AdminEmail, cfg.AdminPassword)
+	}
+
+	// 9. Сервисы — бизнес-логика поверх репозиториев; publisher нужен для публикации
 	// событий (order.created, user.registered), которые заберёт notifier.
-	userSvc := service.NewUserService(userRepo, publisher)
+	if cfg.JWTSecret == config.DefaultJWTSecret {
+		// Предупреждение вместо падения: локальная разработка на дефолте нормальна,
+		// но молча работать «на предсказуемом секрете» в проде нельзя.
+		slog.Warn("JWT secret is default — tokens can be forged; set JWT_SECRET")
+	}
+	tokens := auth.NewTokenManager(cfg.JWTSecret, jwtTTL)
+	userSvc := service.NewUserService(userRepo, tokens, publisher)
 	productSvc := service.NewProductService(productRepo)
 	orderSvc := service.NewOrderService(orderRepo, userRepo, productRepo, publisher)
 
-	// 9. HTTP-сервер: роутер собирается вокруг сервисов.
+	// 10. HTTP-сервер: роутер собирается вокруг сервисов.
 	srv := &http.Server{
 		Addr:    cfg.HTTPAddr,
-		Handler: api.New(userSvc, productSvc, orderSvc).Router(),
+		Handler: api.New(userSvc, productSvc, orderSvc, tokens).Router(),
 	}
 
-	// 10. ListenAndServe в горутине: main должен разблокироваться и дождаться Ctrl+C.
+	// 11. ListenAndServe в горутине: main должен разблокироваться и дождаться Ctrl+C.
 	go func() {
 		slog.Info("api listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
@@ -88,7 +144,7 @@ func main() {
 		}
 	}()
 
-	// 11. Блокировка до Ctrl+C (или ошибки листенера выше).
+	// 12. Блокировка до Ctrl+C (или ошибки листенера выше).
 	<-ctx.Done()
 	slog.Info("shutting down")
 

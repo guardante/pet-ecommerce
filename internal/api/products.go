@@ -83,3 +83,28 @@ func (a *API) deleteProduct(w http.ResponseWriter, r *http.Request) {
 	// 204 без тела: возвращать нечего, а 200 с пустым телом ломает клиентов, ожидающих JSON.
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// updateProduct обрабатывает PUT /products/{id} — полное обновление товара.
+func (a *API) updateProduct(w http.ResponseWriter, r *http.Request) {
+	var req createProductReq
+	if err := decodeJSON(r, &req); err != nil {
+		respondErr(w, err)
+		return
+	}
+
+	p := domain.Product{
+		Name:       req.Name,
+		Category:   req.Category,
+		PriceCents: req.PriceCents,
+		Stock:      req.Stock,
+		Attributes: bson.M(req.Attributes),
+	}
+
+	updated, err := a.products.Update(r.Context(), chi.URLParam(r, "id"), p)
+	if err != nil {
+		respondErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, updated)
+}

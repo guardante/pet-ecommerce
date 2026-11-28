@@ -14,6 +14,7 @@ type ProductRepository interface {
 	Create(ctx context.Context, p domain.Product) (domain.Product, error)
 	Get(ctx context.Context, id string) (domain.Product, error)
 	List(ctx context.Context, category string) ([]domain.Product, error)
+	Update(ctx context.Context, id string, p domain.Product) (domain.Product, error)
 	Delete(ctx context.Context, id string) error
 }
 
@@ -27,18 +28,27 @@ func NewProductService(repo ProductRepository) *ProductService {
 	return &ProductService{repo: repo}
 }
 
-// Create проверяет входные данные и сохраняет новый товар в каталоге.
-func (s *ProductService) Create(ctx context.Context, p domain.Product) (domain.Product, error) {
+// validateProduct проверяет инварианты товара: правила едины для Create и Update,
+// чтобы обновление не затирало документ данными, сломанными для расчёта заказов.
+func validateProduct(p domain.Product) error {
 	// Товар без названия или категории бесполезен для витрины,
 	// а неположительная цена сломает расчёт заказов.
 	if p.Name == "" {
-		return domain.Product{}, fmt.Errorf("%w: name is required", ErrValidation)
+		return fmt.Errorf("%w: name is required", ErrValidation)
 	}
 	if p.Category == "" {
-		return domain.Product{}, fmt.Errorf("%w: category is required", ErrValidation)
+		return fmt.Errorf("%w: category is required", ErrValidation)
 	}
 	if p.PriceCents <= 0 {
-		return domain.Product{}, fmt.Errorf("%w: price must be positive", ErrValidation)
+		return fmt.Errorf("%w: price must be positive", ErrValidation)
+	}
+	return nil
+}
+
+// Create проверяет входные данные и сохраняет новый товар в каталоге.
+func (s *ProductService) Create(ctx context.Context, p domain.Product) (domain.Product, error) {
+	if err := validateProduct(p); err != nil {
+		return domain.Product{}, err
 	}
 
 	return s.repo.Create(ctx, p)
@@ -60,4 +70,12 @@ func (s *ProductService) List(ctx context.Context, category string) ([]domain.Pr
 // удалять» (например, товар в открытых заказах) появятся здесь.
 func (s *ProductService) Delete(ctx context.Context, id string) error {
 	return s.repo.Delete(ctx, id)
+}
+
+// Update заменяет товар целиком; невалидный документ отклоняется до mongo.
+func (s *ProductService) Update(ctx context.Context, id string, p domain.Product) (domain.Product, error) {
+	if err := validateProduct(p); err != nil {
+		return domain.Product{}, err
+	}
+	return s.repo.Update(ctx, id, p)
 }

@@ -91,6 +91,41 @@ func (r *ProductRepo) Get(ctx context.Context, idHex string) (domain.Product, er
 	return r.GetByID(ctx, idHex)
 }
 
+// Update заменяет товар целиком (включая attributes) и возвращает актуальный документ.
+func (r *ProductRepo) Update(ctx context.Context, idHex string, p domain.Product) (domain.Product, error) {
+	id, err := bson.ObjectIDFromHex(idHex)
+	if err != nil {
+		// Невалидный hex: документа с таким id существовать не может — 404.
+		return domain.Product{}, ErrNotFound
+	}
+	p.ID = id
+
+	// $set строится из полного документа: сериализация в bson.M и удаление
+	// _id (иммутабелен) и created_at (время создания не переписывается
+	// нулевым значением из входной структуры).
+	doc, err := bson.Marshal(p)
+	if err != nil {
+		return domain.Product{}, fmt.Errorf("marshal product: %w", err)
+	}
+	set := bson.M{}
+	if err := bson.Unmarshal(doc, &set); err != nil {
+		return domain.Product{}, fmt.Errorf("unmarshal product: %w", err)
+	}
+	delete(set, "_id")
+	delete(set, "created_at")
+
+	res, err := r.coll.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": set})
+	if err != nil {
+		return domain.Product{}, fmt.Errorf("update product: %w", err)
+	}
+	if res.MatchedCount == 0 {
+		// Mongo не возвращает ошибку, когда фильтр ничего не совпал, — проверка счётчика:
+		// иначе обновление несуществующего товара выглядело бы успехом.
+		return domain.Product{}, ErrNotFound
+	}
+	return r.GetByID(ctx, idHex)
+}
+
 // Delete удаляет товар по строковому hex-представлению ObjectID.
 func (r *ProductRepo) Delete(ctx context.Context, idHex string) error {
 	id, err := bson.ObjectIDFromHex(idHex)
