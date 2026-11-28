@@ -144,6 +144,30 @@ func seedUser(t *testing.T, repo *fakeUserRepo, email, name, password, role stri
 	return u
 }
 
+// TestDummyHashIsValid — pin-тест пакетной константы dummyHash: она вбита
+// литералом в user.go, и ручная правка могла бы молча испортить её, сломав
+// выравнивание времени Login на неизвестном email при зелёных тестах.
+// Пин: литерал парсится как валидный bcrypt, cost — DefaultCost, и хеш
+// соответствует паролю, документированному в комментарии к константе.
+// Любое изменение литерала завалит тест.
+func TestDummyHashIsValid(t *testing.T) {
+	if err := bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte("timing-dummy-password")); err != nil {
+		t.Fatalf("dummyHash не соответствует документированному паролю %q: %v — константа испорчена или комментарий о её происхождении лжив",
+			"timing-dummy-password", err)
+	}
+
+	// Cost ровно DefaultCost: сравнение в ветке unknown email обязано стоить
+	// столько же, сколько настоящая проверка пароля в ветке wrong password.
+	cost, err := bcrypt.Cost([]byte(dummyHash))
+	if err != nil {
+		t.Fatalf("bcrypt.Cost(dummyHash) вернул ошибку: %v", err)
+	}
+	if cost != bcrypt.DefaultCost {
+		t.Errorf("cost dummyHash = %d, хочу %d (DefaultCost): тайминг ветки unknown email разошёлся бы с веткой wrong password",
+			cost, bcrypt.DefaultCost)
+	}
+}
+
 func TestUserService_Login_UnknownEmail(t *testing.T) {
 	svc, repo, _, _ := newTestUserService(t)
 	// В хранилище есть пользователь, но не с этим email: путь GetByEmail → ErrNotFound.

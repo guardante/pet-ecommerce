@@ -85,11 +85,17 @@ func (r *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 // UpdateAuthData заменяет пароль и роль пользователя. Нужен bootstrap'у:
 // учётки, созданные до миграции 002, имеют пустой password_hash и не могут войти.
 func (r *UserRepo) UpdateAuthData(ctx context.Context, id int64, passwordHash, role string) error {
-	if _, err := r.pool.Exec(ctx,
+	res, err := r.pool.Exec(ctx,
 		`UPDATE users SET password_hash = $2, role = $3 WHERE id = $1`,
 		id, passwordHash, role,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("update user auth %d: %w", id, err)
+	}
+	// Ноль строк — пользователь удалён между SELECT и UPDATE (гонка bootstrap'а):
+	// без проверки это выглядело бы успешным обновлением.
+	if res.RowsAffected() == 0 {
+		return fmt.Errorf("update auth data: user %d not found: %w", id, ErrNotFound)
 	}
 	return nil
 }
