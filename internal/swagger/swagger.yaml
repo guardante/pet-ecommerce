@@ -1,0 +1,483 @@
+basePath: /
+definitions:
+  api.ErrorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+  api.createProductReq:
+    properties:
+      attributes:
+        additionalProperties: {}
+        type: object
+      category:
+        type: string
+      name:
+        type: string
+      price_cents:
+        type: integer
+      stock:
+        type: integer
+    type: object
+  api.loginResp:
+    properties:
+      token:
+        type: string
+      user:
+        $ref: '#/definitions/domain.User'
+    type: object
+  api.loginUserReq:
+    properties:
+      email:
+        type: string
+      password:
+        type: string
+    type: object
+  api.orderItemReq:
+    properties:
+      product_id:
+        type: string
+      quantity:
+        type: integer
+    type: object
+  api.placeOrderReq:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/api.orderItemReq'
+        type: array
+    type: object
+  api.registerUserReq:
+    properties:
+      email:
+        type: string
+      name:
+        type: string
+      password:
+        type: string
+    type: object
+  domain.Order:
+    properties:
+      created_at:
+        type: string
+      id:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/domain.OrderItem'
+        type: array
+      status:
+        type: string
+      total_cents:
+        type: integer
+      user_id:
+        type: integer
+    type: object
+  domain.OrderItem:
+    properties:
+      name:
+        type: string
+      price_cents:
+        type: integer
+      product_id:
+        type: string
+      quantity:
+        type: integer
+    type: object
+  domain.Product:
+    properties:
+      attributes:
+        description: Произвольные свойства категории товара.
+        type: object
+      category:
+        type: string
+      created_at:
+        type: string
+      id:
+        description: Шестнадцатеричный идентификатор товара.
+        type: string
+      name:
+        type: string
+      price_cents:
+        type: integer
+      stock:
+        type: integer
+    type: object
+  domain.User:
+    properties:
+      created_at:
+        type: string
+      email:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      role:
+        description: Role — права доступа ('user' или 'admin').
+        type: string
+    type: object
+info:
+  contact: {}
+  description: |-
+    E-commerce для животных: каталог товаров хранится в MongoDB, пользователи и заказы — в Postgres, события уходят в RabbitMQ, письма отправляет отдельный процесс notifier.
+    Аутентификация — JWT (Bearer) с ролями user/admin; изменение каталога доступно только админам, заказы видят владелец и админ.
+  title: Pet E-commerce API
+  version: 0.1.0
+paths:
+  /health:
+    get:
+      description: Проверка живости для docker-compose healthcheck и балансировщика.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Статус сервиса
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Healthcheck
+      tags:
+      - health
+  /orders:
+    post:
+      consumes:
+      - application/json
+      description: Создаёт заказ для пользователя из токена. Цены позиций фиксируются
+        из каталога на момент покупки.
+      parameters:
+      - description: Позиции заказа
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.placeOrderReq'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/domain.Order'
+        "400":
+          description: Пустой заказ или неположительное количество
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Токен отсутствует или невалиден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Пользователь или товар не найден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Оформить заказ
+      tags:
+      - orders
+  /orders/{id}:
+    get:
+      description: Возвращает заказ вместе с позициями. Чужой заказ неотличим от несуществующего
+        — оба случая дают 404.
+      parameters:
+      - description: ID заказа
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.Order'
+        "400":
+          description: Невалидный id
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Токен отсутствует или невалиден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Заказ не найден или принадлежит другому пользователю
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Заказ по id
+      tags:
+      - orders
+  /orders/my:
+    get:
+      description: Возвращает заказы текущего пользователя вместе с позициями, свежие
+        сверху.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.Order'
+            type: array
+        "401":
+          description: Токен отсутствует или невалиден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Мои заказы
+      tags:
+      - orders
+  /products:
+    get:
+      description: Возвращает каталог; без параметра category — все товары.
+      parameters:
+      - description: Фильтр по категории
+        in: query
+        name: category
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.Product'
+            type: array
+        "500":
+          description: Внутренняя ошибка
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Список товаров
+      tags:
+      - products
+    post:
+      consumes:
+      - application/json
+      description: Добавляет товар в каталог. Attributes — произвольные свойства категории.
+        Требуется роль admin.
+      parameters:
+      - description: Данные товара
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.createProductReq'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/domain.Product'
+        "400":
+          description: 'Невалидные данные: имя, категория или цена'
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Токен отсутствует или невалиден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Требуется роль admin
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Создать товар
+      tags:
+      - products
+  /products/{id}:
+    delete:
+      description: Удаляет товар из каталога. Требуется роль admin.
+      parameters:
+      - description: ID товара (hex ObjectID)
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Товар удалён
+        "401":
+          description: Токен отсутствует или невалиден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Требуется роль admin
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Товар не найден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Удалить товар
+      tags:
+      - products
+    get:
+      description: Возвращает товар каталога по hex-представлению ObjectID.
+      parameters:
+      - description: ID товара (hex ObjectID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.Product'
+        "404":
+          description: Товар не найден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Товар по id
+      tags:
+      - products
+    put:
+      consumes:
+      - application/json
+      description: Заменяет товар целиком (name, category, price_cents, stock, attributes);
+        _id и created_at не изменяются. Требуется роль admin.
+      parameters:
+      - description: ID товара (hex ObjectID)
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Новые данные товара
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.createProductReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.Product'
+        "400":
+          description: Невалидные данные или тело запроса
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Токен отсутствует или невалиден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Требуется роль admin
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Товар не найден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Обновить товар
+      tags:
+      - products
+  /users/login:
+    post:
+      consumes:
+      - application/json
+      description: Проверяет email и пароль, возвращает JWT и данные пользователя.
+        Ответ одинаков для «нет такого email» и «неверный пароль».
+      parameters:
+      - description: Учётные данные
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.loginUserReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Токен и пользователь
+          schema:
+            $ref: '#/definitions/api.loginResp'
+        "400":
+          description: Невалидное тело запроса
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "401":
+          description: Неверный email или пароль
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Вход
+      tags:
+      - users
+  /users/me:
+    get:
+      description: Возвращает пользователя, идентифицированного по JWT.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.User'
+        "401":
+          description: Токен отсутствует или невалиден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Пользователь не найден
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Текущий пользователь
+      tags:
+      - users
+  /users/register:
+    post:
+      consumes:
+      - application/json
+      description: Создаёт пользователя с ролью user. Email нормализуется к нижнему
+        регистру, пароль — минимум 8 символов.
+      parameters:
+      - description: Данные регистрации
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.registerUserReq'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/domain.User'
+        "400":
+          description: Невалидный email, имя или короткий пароль
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: Email уже занят
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Регистрация пользователя
+      tags:
+      - users
+securityDefinitions:
+  BearerAuth:
+    description: Укажите заголовок Authorization со значением Bearer {token}
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

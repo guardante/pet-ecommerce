@@ -7,9 +7,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	httpSwagger "github.com/swaggo/http-swagger"
 
 	"pet-ecommerce/internal/auth"
 	"pet-ecommerce/internal/service"
+	_ "pet-ecommerce/internal/swagger" // регистрирует сгенерированный OpenAPI spec
 )
 
 // API хранит зависимости HTTP-слоя: сервисы и менеджер токенов для middleware —
@@ -24,6 +26,18 @@ type API struct {
 // New собирает API с его зависимостями.
 func New(users *service.UserService, products *service.ProductService, orders *service.OrderService, tokens *auth.TokenManager) *API {
 	return &API{users: users, products: products, orders: orders, tokens: tokens}
+}
+
+// health отвечает на GET /health — проверка живости для healthcheck'а.
+//
+//	@Summary Healthcheck
+//	@Description Проверка живости для docker-compose healthcheck и балансировщика.
+//	@Tags health
+//	@Produce json
+//	@Success 200 {object} map[string]string "Статус сервиса"
+//	@Router /health [get]
+func (a *API) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // Router собирает middleware и все маршруты приложения.
@@ -43,9 +57,10 @@ func (a *API) Router() http.Handler {
 	r.Use(middleware.Logger)
 
 	// Проверка живости для docker-compose healthcheck / балансировщика.
-	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
+	r.Get("/health", a.health)
+
+	// Swagger UI с сгенерированным spec (make swagger). Для учебного проекта роут открыт всегда.
+	r.Get("/swagger/*", httpSwagger.WrapHandler)
 
 	r.Route("/users", func(r chi.Router) {
 		// register и login — единственные маршруты без токена: токен ещё не выдан,

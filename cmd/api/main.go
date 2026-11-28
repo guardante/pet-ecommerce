@@ -1,5 +1,16 @@
 // api — HTTP-сервер: подключается к Postgres, Mongo и RabbitMQ
 // и обслуживает REST API на chi.
+//
+//	@title Pet E-commerce API
+//	@version 0.1.0
+//	@description E-commerce для животных: каталог товаров хранится в MongoDB, пользователи и заказы — в Postgres, события уходят в RabbitMQ, письма отправляет отдельный процесс notifier.
+//	@description Аутентификация — JWT (Bearer) с ролями user/admin; изменение каталога доступно только админам, заказы видят владелец и админ.
+//	@BasePath /
+//
+//	@securityDefinitions.apikey BearerAuth
+//	@in header
+//	@name Authorization
+//	@description Укажите заголовок Authorization со значением Bearer {token}
 package main
 
 import (

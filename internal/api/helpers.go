@@ -3,12 +3,21 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"pet-ecommerce/internal/service"
 	"pet-ecommerce/internal/storage/mongo"
 	"pet-ecommerce/internal/storage/postgres"
 )
+
+// errInvalidBody — тело запроса не удалось разобрать как JSON (включая пустое тело).
+var errInvalidBody = errors.New("invalid request body")
+
+// ErrorResponse — тело ошибочного ответа ({"error": "..."}); используется в OpenAPI-аннотациях.
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
 
 // writeJSON сериализует v в JSON и отправляет ответ с указанным статусом.
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -22,7 +31,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // Тело закрывается сразу: иначе keep-alive соединение не вернётся в пул.
 func decodeJSON(r *http.Request, dst any) error {
 	defer r.Body.Close()
-	return json.NewDecoder(r.Body).Decode(dst)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		// Причина (EOF от пустого тела, синтаксис) — в тексте для лога,
+		// наружу идёт единый 400.
+		return fmt.Errorf("%w: %v", errInvalidBody, err)
+	}
+	return nil
 }
 
 // respondErr — единая точка превращения ошибки сервиса в HTTP-ответ.
@@ -30,6 +44,10 @@ func decodeJSON(r *http.Request, dst any) error {
 // сервисы возвращают, например, fmt.Errorf("get user: %w", postgres.ErrNotFound).
 func respondErr(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errInvalidBody):
+		// Битое или пустое тело — ошибка клиента, а не сервера: без этого кейса
+		// decode-ошибки уходили бы в default как 500.
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 	case errors.Is(err, postgres.ErrNotFound), errors.Is(err, mongo.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case errors.Is(err, service.ErrValidation):

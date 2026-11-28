@@ -19,6 +19,19 @@ type createProductReq struct {
 }
 
 // createProduct обрабатывает POST /products.
+//
+//	@Summary Создать товар
+//	@Description Добавляет товар в каталог. Attributes — произвольные свойства категории. Требуется роль admin.
+//	@Tags products
+//	@Accept json
+//	@Produce json
+//	@Security BearerAuth
+//	@Param request body createProductReq true "Данные товара"
+//	@Success 201 {object} domain.Product
+//	@Failure 400 {object} ErrorResponse "Невалидные данные: имя, категория или цена"
+//	@Failure 401 {object} ErrorResponse "Токен отсутствует или невалиден"
+//	@Failure 403 {object} ErrorResponse "Требуется роль admin"
+//	@Router /products [post]
 func (a *API) createProduct(w http.ResponseWriter, r *http.Request) {
 	var req createProductReq
 	if err := decodeJSON(r, &req); err != nil {
@@ -46,6 +59,15 @@ func (a *API) createProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 // listProducts обрабатывает GET /products?category=... — фильтр необязательный.
+//
+//	@Summary Список товаров
+//	@Description Возвращает каталог; без параметра category — все товары.
+//	@Tags products
+//	@Produce json
+//	@Param category query string false "Фильтр по категории"
+//	@Success 200 {array} domain.Product
+//	@Failure 500 {object} ErrorResponse "Внутренняя ошибка"
+//	@Router /products [get]
 func (a *API) listProducts(w http.ResponseWriter, r *http.Request) {
 	category := r.URL.Query().Get("category")
 
@@ -59,6 +81,15 @@ func (a *API) listProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 // getProduct обрабатывает GET /products/{id} (id — hex-строка ObjectID).
+//
+//	@Summary Товар по id
+//	@Description Возвращает товар каталога по hex-представлению ObjectID.
+//	@Tags products
+//	@Produce json
+//	@Param id path string true "ID товара (hex ObjectID)"
+//	@Success 200 {object} domain.Product
+//	@Failure 404 {object} ErrorResponse "Товар не найден"
+//	@Router /products/{id} [get]
 func (a *API) getProduct(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -72,6 +103,17 @@ func (a *API) getProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteProduct обрабатывает DELETE /products/{id} (id — hex-строка ObjectID).
+//
+//	@Summary Удалить товар
+//	@Description Удаляет товар из каталога. Требуется роль admin.
+//	@Tags products
+//	@Security BearerAuth
+//	@Param id path string true "ID товара (hex ObjectID)"
+//	@Success 204 "Товар удалён"
+//	@Failure 401 {object} ErrorResponse "Токен отсутствует или невалиден"
+//	@Failure 403 {object} ErrorResponse "Требуется роль admin"
+//	@Failure 404 {object} ErrorResponse "Товар не найден"
+//	@Router /products/{id} [delete]
 func (a *API) deleteProduct(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -85,6 +127,21 @@ func (a *API) deleteProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 // updateProduct обрабатывает PUT /products/{id} — полное обновление товара.
+//
+//	@Summary Обновить товар
+//	@Description Заменяет товар целиком (name, category, price_cents, stock, attributes); _id и created_at не изменяются. Требуется роль admin.
+//	@Tags products
+//	@Accept json
+//	@Produce json
+//	@Security BearerAuth
+//	@Param id path string true "ID товара (hex ObjectID)"
+//	@Param request body createProductReq true "Новые данные товара"
+//	@Success 200 {object} domain.Product
+//	@Failure 400 {object} ErrorResponse "Невалидные данные или тело запроса"
+//	@Failure 401 {object} ErrorResponse "Токен отсутствует или невалиден"
+//	@Failure 403 {object} ErrorResponse "Требуется роль admin"
+//	@Failure 404 {object} ErrorResponse "Товар не найден"
+//	@Router /products/{id} [put]
 func (a *API) updateProduct(w http.ResponseWriter, r *http.Request) {
 	var req createProductReq
 	if err := decodeJSON(r, &req); err != nil {
