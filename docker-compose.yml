@@ -1,0 +1,45 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pet
+      POSTGRES_PASSWORD: pet
+      POSTGRES_DB: petshop
+    ports:
+      - "5433:5432" # host 5433, т.к. 5432 часто занят другим локальным Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pet -d petshop"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: pet
+      RABBITMQ_DEFAULT_PASS: pet
+    ports:
+      - "5672:5672"     # AMQP — сюда ходит Go
+      - "15672:15672"   # веб-интерфейс управления
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "1025:1025"     # SMTP — сюда шлёт письма notifier
+      - "8025:8025"     # веб-интерфейс: все письма видны в браузере
+
+volumes:
+  pgdata:
+  mongodata:
+  rabbitdata:
