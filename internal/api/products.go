@@ -70,3 +70,17 @@ func (a *API) getProduct(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, product)
 }
+
+// deleteProduct обрабатывает DELETE /products/{id} (id — hex-строка ObjectID).
+func (a *API) deleteProduct(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	if err := a.products.Delete(r.Context(), id); err != nil {
+		respondErr(w, err)
+		return
+	}
+
+	// 204 — успешное удаление, тела нет: возвращать нечего, а 200 с пустым
+	// телом ломает клиентов, ожидающих JSON.
+	w.WriteHeader(http.StatusNoContent)
+}

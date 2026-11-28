@@ -5,16 +5,26 @@ import (
 	"fmt"
 
 	"pet-ecommerce/internal/domain"
-	"pet-ecommerce/internal/storage/mongo"
 )
+
+// ProductRepository — интерфейс консумента: объявлен на стороне сервиса,
+// а не провайдера (mongo.ProductRepo) — так тесты подменяют реализацию
+// фейком без изменения mongo-кода. Имена методов Get/List отличаются
+// от репозиторных (GetByID/List) — интерфейс их выравнивает.
+type ProductRepository interface {
+	Create(ctx context.Context, p domain.Product) (domain.Product, error)
+	Get(ctx context.Context, id string) (domain.Product, error)
+	List(ctx context.Context, category string) ([]domain.Product, error)
+	Delete(ctx context.Context, id string) error
+}
 
 // ProductService — бизнес-логика каталога товаров (MongoDB).
 type ProductService struct {
-	repo *mongo.ProductRepo
+	repo ProductRepository
 }
 
 // NewProductService принимает репозиторий товаров.
-func NewProductService(repo *mongo.ProductRepo) *ProductService {
+func NewProductService(repo ProductRepository) *ProductService {
 	return &ProductService{repo: repo}
 }
 
@@ -38,11 +48,17 @@ func (s *ProductService) Create(ctx context.Context, p domain.Product) (domain.P
 // Get возвращает товар по id. Сейчас это обёртка над репозиторием, но место
 // для кэша, скидок или обогащения данных — именно здесь, в сервисном слое.
 func (s *ProductService) Get(ctx context.Context, id string) (domain.Product, error) {
-	return s.repo.GetByID(ctx, id)
+	return s.repo.Get(ctx, id)
 }
 
 // List возвращает товары категории (пустая категория — все товары).
 // Обёртка оставлена намеренно: сюда же позже ляжет поиск и пагинация.
 func (s *ProductService) List(ctx context.Context, category string) ([]domain.Product, error) {
 	return s.repo.List(ctx, category)
+}
+
+// Delete удаляет товар из каталога. Тонкая обёртка: правила «что нельзя
+// удалять» (например, товар в открытых заказах) появятся именно здесь.
+func (s *ProductService) Delete(ctx context.Context, id string) error {
+	return s.repo.Delete(ctx, id)
 }

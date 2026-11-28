@@ -54,6 +54,7 @@ func (a *API) Router() http.Handler {
 		r.Post("/", a.createProduct)
 		r.Get("/", a.listProducts)
 		r.Get("/{id}", a.getProduct)
+		r.Delete("/{id}", a.deleteProduct)
 	})
 
 	r.Route("/orders", func(r chi.Router) {

@@ -83,3 +83,31 @@ func (r *ProductRepo) List(ctx context.Context, category string) ([]domain.Produ
 	}
 	return out, nil
 }
+
+// Get — адаптер имени: интерфейс консумента service.ProductRepository
+// объявляет Get, а историческое имя провайдера — GetByID (его использует
+// OrderService). Делегирование выравнивает интерфейс без переименования.
+func (r *ProductRepo) Get(ctx context.Context, idHex string) (domain.Product, error) {
+	return r.GetByID(ctx, idHex)
+}
+
+// Delete удаляет товар по строковому hex-представлению ObjectID.
+func (r *ProductRepo) Delete(ctx context.Context, idHex string) error {
+	id, err := bson.ObjectIDFromHex(idHex)
+	if err != nil {
+		// Невалидный hex — до базы дело не дошло и не должно:
+		// документа с таким id существовать не может, честно отвечаем 404.
+		return ErrNotFound
+	}
+
+	res, err := r.coll.DeleteOne(ctx, bson.M{"_id": id})
+	if err != nil {
+		return fmt.Errorf("delete product: %w", err)
+	}
+	if res.DeletedCount == 0 {
+		// Mongo не возвращает ошибку, когда ничего не удалено — проверяем счётчик:
+		// иначе удаление несуществующего товара выглядело бы успехом (204).
+		return ErrNotFound
+	}
+	return nil
+}
