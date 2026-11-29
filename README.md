@@ -1,3 +1,5 @@
+[![CI](https://github.com/guardante/pet-ecommerce/actions/workflows/ci.yml/badge.svg)](https://github.com/guardante/pet-ecommerce/actions/workflows/ci.yml)
+
 # Pet e-commerce 🐾
 
 Учебный e-commerce проект для животных на Go: модульный монолит, в котором заказы и

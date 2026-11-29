@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  # Без указания веток: проверяем все PR, а не только те, что целятся в main —
+  # фильтр по веткам легко забыть обновить при смене модели ветвления.
+  pull_request:
+
+jobs:
+  test:
+    name: fmt, vet, build, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15 # зависший шаг не должен держать раннер до дефолтных 360 минут
+    steps:
+      - uses: actions/checkout@v7
+      # Версия Go берётся из go.mod (go-version-file), а не зашивается в yaml:
+      # один источник правды — подняли go в go.mod, CI подхватил сам.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: go build ./...
+      - name: Test
+        # -race в CI: гонки проявляются недетерминированно и локально редко
+        # ловятся, поэтому гоняем каждый пуш. Локально — без -race ради скорости.
+        run: go test -count=1 -race ./...
